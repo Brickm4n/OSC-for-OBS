@@ -3,6 +3,11 @@
 // "OSC for OBS" as a native OBS plugin: instead of a separate Electron app
 // bridging OSC -> obs-websocket -> OBS, the OSC server runs inside OBS and
 // talks to libobs directly.
+//
+// Lineage & license: independent C++ reimplementation of the OSC command
+// protocol of "OSC for OBS" by Joe Shea (MIT, preserved under legacy/).
+// Links libobs / obs-frontend-api (OBS Studio, GPL-2.0) -> this plugin is
+// distributed under GPL-2.0-only. See LICENSE and README.md.
 #include "plugin.hpp"
 
 #include "commands.hpp"

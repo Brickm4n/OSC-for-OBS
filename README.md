@@ -141,6 +141,9 @@ docs/                 command reference
 
 ## Credits & license
 
-- Original *OSC for OBS* application and OSC protocol design: Joe Shea ([jshea2/OBSosc](https://github.com/jshea2/OBSosc)), MIT licensed
-- This plugin port: same MIT license; see [legacy/](legacy/) for the original source
+- **This plugin** (`src/`, installers): **GPL-2.0-only** — see [LICENSE](LICENSE). It links against OBS Studio's `libobs` / `obs-frontend-api`, which are GPL-2.0, so a distributed plugin must carry the same license. This is an independent C++ reimplementation of the original app's OSC command protocol (a functional interface), not a copy of its source code.
+- **Original *OSC for OBS* application**: © 2020 Joe Shea, **MIT** — declared in its `package.json` and preserved here with the full license text under [legacy/](legacy/) ([legacy/LICENSE](legacy/LICENSE)); the original README lives in [docs/osc-commands-original.md](docs/osc-commands-original.md).
+- **OBS Studio**: GPL-2.0, © OBS Project contributors. "OBS" and "OBS Studio" are trademarks of the OBS Project; this project references OBS descriptively (a plugin *for* OBS) and continues the original app's name. Not affiliated with or endorsed by the OBS Project.
 - Inspired by [ObSC](https://github.com/CarloCattano/ObSC)
+
+*This section is a summary, not legal advice.*
