@@ -80,3 +80,32 @@ set_target_properties(osc-for-obs PROPERTIES
 install(TARGETS osc-for-obs
 	RUNTIME DESTINATION obs-plugins/64bit
 	LIBRARY DESTINATION obs-plugins/64bit)
+
+# ---------------------------------------------------------------------------
+# Installer / uninstaller helper executables (release tools)
+# ---------------------------------------------------------------------------
+set(INSTALLER_RC_TITLE "Install OSC for OBS")
+set(INSTALLER_RC_FILENAME "Install-OSC-for-OBS.exe")
+configure_file(src/installer.rc.in "${CMAKE_CURRENT_BINARY_DIR}/install-osc-for-obs.rc" @ONLY)
+
+set(INSTALLER_RC_TITLE "Uninstall OSC for OBS")
+set(INSTALLER_RC_FILENAME "Uninstall-OSC-for-OBS.exe")
+configure_file(src/installer.rc.in "${CMAKE_CURRENT_BINARY_DIR}/uninstall-osc-for-obs.rc" @ONLY)
+
+add_executable(Install-OSC-for-OBS WIN32
+	src/installer.cpp
+	"${CMAKE_CURRENT_BINARY_DIR}/install-osc-for-obs.rc")
+target_compile_definitions(Install-OSC-for-OBS PRIVATE INSTALLER_MODE_INSTALL)
+target_link_libraries(Install-OSC-for-OBS PRIVATE shell32)
+# The rc embeds our requireAdministrator manifest; stop the linker from
+# generating its own (duplicate resource CVT1100 otherwise).
+target_link_options(Install-OSC-for-OBS PRIVATE /MANIFEST:NO)
+set_target_properties(Install-OSC-for-OBS PROPERTIES OUTPUT_NAME "Install-OSC-for-OBS")
+
+add_executable(Uninstall-OSC-for-OBS WIN32
+	src/installer.cpp
+	"${CMAKE_CURRENT_BINARY_DIR}/uninstall-osc-for-obs.rc")
+target_compile_definitions(Uninstall-OSC-for-OBS PRIVATE INSTALLER_MODE_UNINSTALL)
+target_link_libraries(Uninstall-OSC-for-OBS PRIVATE shell32)
+target_link_options(Uninstall-OSC-for-OBS PRIVATE /MANIFEST:NO)
+set_target_properties(Uninstall-OSC-for-OBS PROPERTIES OUTPUT_NAME "Uninstall-OSC-for-OBS")

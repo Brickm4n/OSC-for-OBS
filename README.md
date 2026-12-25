@@ -61,9 +61,14 @@ cmake --build build --config RelWithDebInfo
 
 ## Installing
 
-On OBS 30+ (including 33), third-party plugins live in `C:\ProgramData\obs-studio\plugins\<name>\` — the same place obs-websocket and DistroAV install to:
+The build also produces **`Install-OSC-for-OBS.exe`** / **`Uninstall-OSC-for-OBS.exe`** (with UAC manifest and app icon) — double-click the installer with `osc-for-obs.dll` beside it, or copy manually:
 
 ```powershell
+# GUI route
+.\build\RelWithDebInfo\Install-OSC-for-OBS.exe   # needs osc-for-obs.dll next to the exe
+
+# or manually — OBS 30+ scans C:\ProgramData\obs-studio\plugins\<name>\ for
+# third-party plugins (same place obs-websocket/DistroAV install to):
 New-Item -ItemType Directory -Force -Path "C:\ProgramData\obs-studio\plugins\osc-for-obs" | Out-Null
 Copy-Item build\RelWithDebInfo\osc-for-obs.dll "C:\ProgramData\obs-studio\plugins\osc-for-obs\" -Force
 ```
