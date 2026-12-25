@@ -61,17 +61,19 @@ cmake --build build --config RelWithDebInfo
 
 ## Installing
 
-The build also produces **`Install-OSC-for-OBS.exe`** / **`Uninstall-OSC-for-OBS.exe`** (with UAC manifest and app icon) — double-click the installer with `osc-for-obs.dll` beside it, or copy manually:
+The build also produces **`Install-OSC-for-OBS.exe`** — a single-file installer with the plugin DLL embedded as a resource (plus `Uninstall-OSC-for-OBS.exe`; both have the UAC manifest and app icon). Just run the installer, or copy the DLL manually:
 
 ```powershell
-# GUI route
-.\build\RelWithDebInfo\Install-OSC-for-OBS.exe   # needs osc-for-obs.dll next to the exe
+# GUI route (self-contained: the DLL is embedded in the exe)
+.\build\RelWithDebInfo\Install-OSC-for-OBS.exe
 
 # or manually — OBS 30+ scans C:\ProgramData\obs-studio\plugins\<name>\ for
 # third-party plugins (same place obs-websocket/DistroAV install to):
 New-Item -ItemType Directory -Force -Path "C:\ProgramData\obs-studio\plugins\osc-for-obs" | Out-Null
 Copy-Item build\RelWithDebInfo\osc-for-obs.dll "C:\ProgramData\obs-studio\plugins\osc-for-obs\" -Force
 ```
+
+The CMake build stages the freshly compiled `osc-for-obs.dll` and bakes it into the installer automatically, so the exe is never out of sync with the plugin.
 
 (The older `C:\Program Files\obs-studio\obs-plugins\64bit\` location is still scanned, but only when OBS's working directory is its `bin\64bit` folder — ProgramData is the reliable spot.)
 

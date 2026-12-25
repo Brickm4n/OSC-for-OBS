@@ -4,10 +4,11 @@
 //   INSTALLER_MODE_INSTALL   -> Install-OSC-for-OBS.exe
 //   INSTALLER_MODE_UNINSTALL -> Uninstall-OSC-for-OBS.exe
 //
-// The installer copies the osc-for-obs.dll sitting next to the .exe into
-// C:\ProgramData\obs-studio\plugins\osc-for-obs\ (where OBS 30+ looks for
-// third-party plugins). The embedded manifest requests administrator rights,
-// so a single UAC prompt appears on launch.
+// The installer exe has the plugin DLL embedded as an RCDATA resource (id
+// 101), so it is a single self-contained file: it extracts osc-for-obs.dll
+// into C:\ProgramData\obs-studio\plugins\osc-for-obs\ (where OBS 30+ looks
+// for third-party plugins). The embedded manifest requests administrator
+// rights, so a single UAC prompt appears on launch.
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h> // IsUserAnAdmin
@@ -75,12 +76,30 @@ void showInfo(const std::wstring &message)
 }
 
 #ifdef INSTALLER_MODE_INSTALL
-int run()
+
+// Resource id of the embedded plugin DLL (see installer.rc.in / CMakeLists)
+constexpr WORD kPluginDllResourceId = 101;
+
+int run(HINSTANCE hInst)
 {
-	const std::wstring src = exeDirectory() + L"\\" + kDllName;
-	if (GetFileAttributesW(src.c_str()) == INVALID_FILE_ATTRIBUTES) {
-		showError(L"Plugin not found.",
-			 L"osc-for-obs.dll is missing next to this installer.\nExpected it at:\n" + src);
+	// The plugin DLL is embedded in this executable as an RCDATA resource,
+	// making the installer a single self-contained file.
+	// RT_RCDATA == 10; use MAKEINTRESOURCEW explicitly (RT_RCDATA can resolve
+	// to the ANSI overload).
+	constexpr WORD kRcData = 10;
+	const HRSRC res =
+		FindResourceW(hInst, MAKEINTRESOURCEW(kPluginDllResourceId), MAKEINTRESOURCEW(kRcData));
+	if (!res) {
+		showError(L"The embedded plugin is missing.",
+			  L"This installer does not contain osc-for-obs.dll (resource 101).\n"
+			  L"It may be corrupted - re-download it.");
+		return 1;
+	}
+	const HGLOBAL glob = LoadResource(hInst, res);
+	const void *data = glob ? LockResource(glob) : nullptr;
+	const DWORD size = SizeofResource(hInst, res);
+	if (!data || size == 0) {
+		showError(L"The embedded plugin is missing.", L"Could not read the embedded DLL.");
 		return 1;
 	}
 
@@ -91,16 +110,27 @@ int run()
 	}
 
 	const std::wstring dest = std::wstring(kDestDir) + L"\\" + kDllName;
-	if (!CopyFileW(src.c_str(), dest.c_str(), FALSE)) {
+	const HANDLE file =
+		CreateFileW(dest.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file == INVALID_HANDLE_VALUE) {
 		const DWORD err = GetLastError();
 		if (err == ERROR_SHARING_VIOLATION || err == ERROR_ACCESS_DENIED) {
-			showError(L"Could not copy the plugin.",
+			showError(L"Could not install the plugin.",
 				  L"OBS Studio appears to be running and is holding the file.\n\n"
 				  L"Close OBS Studio, then run this installer again.");
 		} else {
-			showError(L"Could not copy the plugin.",
+			showError(L"Could not install the plugin.",
 				  std::wstring(L"Winerr ") + std::to_wstring(err));
 		}
+		return 1;
+	}
+
+	DWORD written = 0;
+	const BOOL ok = WriteFile(file, data, size, &written, nullptr) && written == size;
+	CloseHandle(file);
+	if (!ok) {
+		showError(L"Could not write the plugin file.", std::wstring(L"Winerr ") +
+								std::to_wstring(GetLastError()));
 		return 1;
 	}
 
@@ -110,7 +140,7 @@ int run()
 	return 0;
 }
 #else
-int run()
+int run(HINSTANCE)
 {
 	const DWORD attrs = GetFileAttributesW(kDestDir);
 	if (attrs == INVALID_FILE_ATTRIBUTES) {
@@ -146,7 +176,7 @@ int run()
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 {
 	// The manifest already requests administrator rights; this guard covers
 	// the case where the exe is launched in a way that bypasses it.
@@ -157,5 +187,5 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 		ShellExecuteW(nullptr, L"runas", exe, nullptr, dir.c_str(), SW_SHOWNORMAL);
 		return 0;
 	}
-	return run();
+	return run(hInst);
 }

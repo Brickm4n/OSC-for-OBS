@@ -7,6 +7,10 @@
 // Application icon
 IDI_APPICON ICON "@CMAKE_SOURCE_DIR@/legacy/assets/icons/win/icon.ico"
 
+// The plugin DLL itself (installer target only; empty for the uninstaller).
+// Resource id 101 = IDR_PLUGIN_DLL, read by installer.cpp at runtime.
+@PLUGIN_DLL_RESOURCE@
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 1,0,0,1
  PRODUCTVERSION 1,0,0,1

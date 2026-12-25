@@ -83,18 +83,34 @@ install(TARGETS osc-for-obs
 
 # ---------------------------------------------------------------------------
 # Installer / uninstaller helper executables (release tools)
+#
+# The installer embeds the freshly built osc-for-obs.dll as resource id 101,
+# so Install-OSC-for-OBS.exe is a self-contained single-file installer.
 # ---------------------------------------------------------------------------
+
+# Stage the built plugin DLL where the resource compiler can pick it up.
+set(PLUGIN_DLL_STAGING "${CMAKE_CURRENT_BINARY_DIR}/plugin-dll")
+add_custom_target(osc-plugin-dll-staging
+	COMMAND ${CMAKE_COMMAND} -E make_directory "${PLUGIN_DLL_STAGING}"
+	COMMAND ${CMAKE_COMMAND} -E copy_if_different
+		"$<TARGET_FILE:osc-for-obs>" "${PLUGIN_DLL_STAGING}/osc-for-obs.dll"
+	DEPENDS osc-for-obs)
+
 set(INSTALLER_RC_TITLE "Install OSC for OBS")
 set(INSTALLER_RC_FILENAME "Install-OSC-for-OBS.exe")
+# Embed the staged plugin DLL (resource id 101, see installer.cpp)
+set(PLUGIN_DLL_RESOURCE "101 RCDATA \"${PLUGIN_DLL_STAGING}/osc-for-obs.dll\"")
 configure_file(src/installer.rc.in "${CMAKE_CURRENT_BINARY_DIR}/install-osc-for-obs.rc" @ONLY)
 
 set(INSTALLER_RC_TITLE "Uninstall OSC for OBS")
 set(INSTALLER_RC_FILENAME "Uninstall-OSC-for-OBS.exe")
+set(PLUGIN_DLL_RESOURCE "")
 configure_file(src/installer.rc.in "${CMAKE_CURRENT_BINARY_DIR}/uninstall-osc-for-obs.rc" @ONLY)
 
 add_executable(Install-OSC-for-OBS WIN32
 	src/installer.cpp
 	"${CMAKE_CURRENT_BINARY_DIR}/install-osc-for-obs.rc")
+add_dependencies(Install-OSC-for-OBS osc-plugin-dll-staging)
 target_compile_definitions(Install-OSC-for-OBS PRIVATE INSTALLER_MODE_INSTALL)
 target_link_libraries(Install-OSC-for-OBS PRIVATE shell32)
 # The rc embeds our requireAdministrator manifest; stop the linker from
