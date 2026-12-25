@@ -2,6 +2,7 @@
 build/
 build-*/
 out/
+release/
 CMakeUserPresets.json
 CMakePresets.json.user
 *.user
