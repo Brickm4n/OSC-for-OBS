@@ -86,6 +86,8 @@ Restart OBS. The log shows `[osc-for-obs] OSC for OBS plugin loaded` and `OSC in
 3. Send commands like `/scene Wide`, `/go`, `/Webcam_1/Text_1/visible 1` — see [docs/osc-commands.md](docs/osc-commands.md)
 4. **OSC output/feedback**: enable *Send OSC on active scene change* and set the output IP/port/prefix/suffix (e.g. QLab receives `/cue/Wide_Shot/start`). Turn on *TouchOSC feedback mode* for dynamic state (item lists, volumes, mute, media, stats).
 
+The dock's OSC tester has **↑/↓ command history** and **Tab autocomplete** — commands plus live scene/source/filter names from your OBS project (e.g. `/Scene/` → that scene's sources, `/Text_1/m` → `/mediaPlay`). Enter accepts a completion; Enter again sends.
+
 Settings persist in `%APPDATA%\obs-studio\plugin_config\osc-for-obs\config.json`.
 
 ### Underscores, not spaces

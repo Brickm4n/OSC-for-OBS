@@ -45,6 +45,7 @@ std::string itemTransformJson(obs_sceneitem_t *item);
 
 // --- filters ------------------------------------------------------------------
 obs_source_t *findFilterByName(obs_source_t *source, const std::string &filterName); // caller releases
+std::vector<std::string> filterNames(obs_source_t *source);                          // display names, in order
 bool setFilterDouble(obs_source_t *filter, const char *key, double value, std::string &err);
 bool setFilterEnabled(obs_source_t *source, const std::string &filterName, bool enabled, std::string &err);
 

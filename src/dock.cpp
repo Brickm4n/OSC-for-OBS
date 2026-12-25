@@ -8,15 +8,20 @@
 #include "processor.hpp"
 #include "settings.hpp"
 
+#include <QAbstractItemView>
 #include <QCheckBox>
+#include <QCompleter>
+#include <QEvent>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QStringListModel>
 #include <QThread>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -123,7 +128,7 @@ void Dock::buildUi()
 	// --- OSC tester ---
 	auto *testLayout = new QHBoxLayout;
 	m_test = new QLineEdit(root);
-	m_test->setPlaceholderText(QStringLiteral("/scene Wide   (test an OSC command)"));
+	m_test->setPlaceholderText(QStringLiteral("/scene Wide   (Up/Down: history, Tab: complete)"));
 	m_testSend = new QPushButton(QStringLiteral("Send"), root);
 	connect(m_testSend, &QPushButton::clicked, this, &Dock::onTestSend);
 	connect(m_test, &QLineEdit::returnPressed, this, &Dock::onTestSend);
@@ -132,6 +137,20 @@ void Dock::buildUi()
 	layout->addLayout(testLayout);
 
 	setWidget(root);
+
+	// --- tester autocomplete (popup) + history keys ---
+	m_completionModel = new QStringListModel(this);
+	m_completer = new QCompleter(m_completionModel, m_test);
+	m_completer->setCompletionMode(QCompleter::PopupCompletion);
+	m_completer->setFilterMode(Qt::MatchStartsWith);
+	m_completer->setCaseSensitivity(Qt::CaseInsensitive);
+	m_completer->setMaxVisibleItems(12);
+	m_completer->setWidget(m_test);
+	m_test->installEventFilter(this);
+	m_historyPos = 0;
+
+	connect(m_test, &QLineEdit::textChanged, this, &Dock::updateCompletion);
+	connect(m_test, &QLineEdit::cursorPositionChanged, this, &Dock::updateCompletion);
 }
 
 void Dock::setProcessor(CommandProcessor *processor)
@@ -218,6 +237,17 @@ void Dock::onTestSend()
 			msg.args.push_back(OscArg::makeString(token.toStdString()));
 	}
 	m_processor->postLocal(std::move(msg));
+
+	// Remember the command in history (skip exact duplicates of the newest)
+	const QString sent = m_test->text().trimmed();
+	if (!sent.isEmpty() && (m_history.isEmpty() || m_history.last() != sent)) {
+		m_history.append(sent);
+		while (m_history.size() > 100)
+			m_history.removeFirst();
+	}
+	m_historyPos = m_history.size();
+	m_inHistory = false;
+	m_historyDraft.clear();
 	m_test->clear();
 }
 
@@ -233,6 +263,385 @@ void Dock::updateStatus()
 		status += QStringLiteral("\nSelected item: %1")
 				   .arg(QString::fromStdString(commands::activeItemDescription()));
 	m_status->setText(status);
+}
+
+// ---------------------------------------------------------------------------
+// Tester line: command history + context-aware autocomplete
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Static top-level OSC commands. Path-style commands with dynamic segments
+// (e.g. /[scene]/[source]/visible) are completed from the live OBS project
+// in Dock::completionCandidates().
+const QStringList kCommands = {
+	"/scene",
+	"/previewScene",
+	"/studioTransition",
+	"/go",
+	"/back",
+	"/setRecording",
+	"/startRecording",
+	"/stopRecording",
+	"/pauseRecording",
+	"/resumeRecording",
+	"/toggleRecording",
+	"/setStreaming",
+	"/startStreaming",
+	"/stopStreaming",
+	"/toggleStreaming",
+	"/setVirtualCam",
+	"/startVirtualCam",
+	"/stopVirtualCam",
+	"/toggleVirtualCam",
+	"/setStudioMode",
+	"/enableStudioMode",
+	"/disableStudioMode",
+	"/toggleStudioMode",
+	"/setSceneCollection",
+	"/setProfile",
+	"/logAllSceneItems",
+	"/addSceneItem",
+	"/select",
+	"/move",
+	"/movex",
+	"/movey",
+	"/align",
+	"/size",
+	"/spin",
+	"/getSceneItemTransform",
+	"/fitToScreen",
+	"/duplicateCurrentScene",
+	"/rename",
+	"/sendCC",
+	"/startOutput",
+	"/stopOutput",
+	"/listOutputs",
+	"/takeScreenshot",
+	"/openExternal",
+	"/keypress",
+	"/getSourceSettings",
+};
+
+// Verbs after "/[source]/" (no leading slash; paths are assembled)
+const QStringList kSourceVerbs = {
+	"setText",
+	"mute",
+	"unmute",
+	"audioToggle",
+	"volume",
+	"monitorOff",
+	"monitorOnly",
+	"monitorAndOutput",
+	"mediaPlay",
+	"mediaPause",
+	"mediaRestart",
+	"mediaStop",
+	"mediaCursor",
+	"refreshBrowser",
+	"getTextFreetype",
+	"getTextGDI",
+};
+
+// Verbs after "/[source]/[filter]/"
+const QStringList kFilterVerbs = {
+	"filterVisibility",
+	"opacity",
+	"gamma",
+	"contrast",
+	"brightness",
+	"saturation",
+	"hueShift",
+};
+
+// Verbs after "/[scene]/[source]/"
+const QStringList kSceneItemVerbs = {
+	"visible",
+	"position",
+	"scale",
+	"rotate",
+	"alignment",
+};
+
+} // namespace
+
+QString Dock::currentToken() const
+{
+	const QString text = m_test->text();
+	const int pos = m_test->cursorPosition();
+	int start = text.lastIndexOf(QLatin1Char(' '), pos - 1);
+	start = (start < 0) ? 0 : start + 1;
+	return text.mid(start, pos - start);
+}
+
+QString Dock::previousWord() const
+{
+	const QString text = m_test->text();
+	int end = m_test->cursorPosition() - currentToken().length();
+	while (end > 0 && text.at(end - 1) == QLatin1Char(' '))
+		--end;
+	int start = end;
+	while (start > 0 && text.at(start - 1) != QLatin1Char(' '))
+		--start;
+	return text.mid(start, end - start);
+}
+
+QStringList Dock::candidatesForCurrentInput() const
+{
+	const QString token = currentToken();
+
+	if (token.startsWith(QLatin1Char('/')))
+		return completionCandidates(token);
+
+	// Argument position: after /scene or /previewScene, complete scene names
+	// (spaced form, like the argument syntax)
+	if (!token.isEmpty()) {
+		const QString prev = previousWord();
+		if (prev == QLatin1String("/scene") || prev == QLatin1String("/previewScene")) {
+			QStringList out;
+			for (const std::string &scene : obsctl::sceneNames()) {
+				const QString name = QString::fromStdString(scene);
+				if (name.startsWith(token, Qt::CaseInsensitive))
+					out << name;
+			}
+			return out;
+		}
+	}
+	return {};
+}
+
+QStringList Dock::completionCandidates(const QString &token) const
+{
+	QStringList out;
+	if (token.isEmpty() || token.at(0) != QLatin1Char('/'))
+		return out;
+
+	const auto addMatches = [&](const QStringList &names, const QString &prefix,
+				    const QString &filter) {
+		for (const QString &name : names) {
+			if (name.startsWith(filter, Qt::CaseInsensitive))
+				out << prefix + name;
+		}
+	};
+
+	// Resolve an underscore-form scene name back to the real name
+	const auto resolveScene = [&](const QString &usName) -> QString {
+		for (const std::string &scene : obsctl::sceneNames()) {
+			const QString candidate = QString::fromStdString(obsctl::sp2us(scene));
+			if (candidate.compare(usName, Qt::CaseInsensitive) == 0)
+				return candidate;
+		}
+		return {};
+	};
+	const auto sourcesOf = [&](const QString &sceneUsName) -> QStringList {
+		const QString resolved = resolveScene(sceneUsName);
+		if (resolved.isEmpty())
+			return {};
+		QStringList result;
+		obs_source_t *source =
+			obsctl::findSourceByName(obsctl::us2sp(resolved.toStdString()).c_str());
+		if (source) {
+			obs_scene_t *scene = obs_scene_from_source(source); // borrowed
+			for (const auto &item : obsctl::sceneItemsUIOrder(scene))
+				result << QString::fromStdString(obsctl::sp2us(item.first));
+			obs_source_release(source);
+		}
+		return result;
+	};
+	const auto filtersOf = [&](const QString &sourceUsName) -> QStringList {
+		obs_source_t *source =
+			obsctl::findSourceByName(obsctl::us2sp(sourceUsName.toStdString()).c_str());
+		QStringList result;
+		if (source) {
+			for (const std::string &filter : obsctl::filterNames(source))
+				result << QString::fromStdString(obsctl::sp2us(filter));
+			obs_source_release(source);
+		}
+		return result;
+	};
+	const auto sourceExists = [&](const QString &usName) {
+		obs_source_t *source =
+			obsctl::findSourceByName(obsctl::us2sp(usName.toStdString()).c_str());
+		if (source)
+			obs_source_release(source);
+		return source != nullptr;
+	};
+
+	const QStringList parts = token.split(QLatin1Char('/'), Qt::KeepEmptyParts);
+	// parts[0] == "" for tokens starting with '/'
+
+	if (parts.size() <= 2) {
+		// Completing the command head itself
+		for (const QString &command : kCommands) {
+			if (command.startsWith(token, Qt::CaseInsensitive))
+				out << command;
+		}
+		return out;
+	}
+
+	const QString lastSeg = parts.last();
+	QString left = token;
+	left.chop(lastSeg.length()); // e.g. "/scene/" or "/Wide/"
+
+	const QString head = parts[1];
+	const bool headIsSceneKeyword =
+		head.compare("scene", Qt::CaseInsensitive) == 0 ||
+		head.compare("previewScene", Qt::CaseInsensitive) == 0 ||
+		head.compare("select", Qt::CaseInsensitive) == 0;
+
+	if (parts.size() == 3) {
+		if (headIsSceneKeyword) {
+			// /scene/<...>, /previewScene/<...>, /select/<...> -> scene names
+			for (const std::string &scene : obsctl::sceneNames()) {
+				const QString us = QString::fromStdString(obsctl::sp2us(scene));
+				if (us.startsWith(lastSeg, Qt::CaseInsensitive))
+					out << left + us;
+			}
+		} else if (!resolveScene(head).isEmpty()) {
+			// /[scene]/<...> -> sources in that scene
+			addMatches(sourcesOf(head), left, lastSeg);
+		} else if (sourceExists(head)) {
+			// /[source]/<...> -> filters and source-level verbs
+			addMatches(filtersOf(head), left, lastSeg);
+			addMatches(kSourceVerbs, left, lastSeg);
+		}
+		return out;
+	}
+
+	if (parts.size() == 4) {
+		const QString seg2 = parts[2];
+		if (headIsSceneKeyword) {
+			// /scene/[scene]/<...> -> sources in the named scene
+			addMatches(sourcesOf(seg2), left, lastSeg);
+		} else if (!resolveScene(head).isEmpty()) {
+			// /[scene]/[source]/<...> -> scene-item verbs
+			addMatches(kSceneItemVerbs, left, lastSeg);
+		} else if (sourceExists(head)) {
+			// /[source]/[filter]/<...> -> filter verbs
+			addMatches(kFilterVerbs, left, lastSeg);
+		}
+	}
+	// Deeper paths: nothing left to complete
+	return out;
+}
+
+void Dock::updateCompletion()
+{
+	const QString token = currentToken();
+	const QStringList candidates = candidatesForCurrentInput();
+	m_completionModel->setStringList(candidates);
+	m_completer->setCompletionPrefix(token);
+}
+
+void Dock::suppressCompletionPopup()
+{
+	m_completer->setCompletionPrefix(QString());
+	m_completer->popup()->hide();
+}
+
+void Dock::replaceCurrentToken(const QString &replacement)
+{
+	const QString token = currentToken();
+	const int pos = m_test->cursorPosition();
+	const int start = pos - token.length();
+	m_test->setText(m_test->text().left(start) + replacement + m_test->text().mid(pos));
+	m_test->setSelection(start + replacement.length(), 0);
+}
+
+void Dock::acceptCompletion()
+{
+	QString completion = m_completer->currentCompletion();
+	if (completion.isEmpty()) {
+		const QStringList candidates = candidatesForCurrentInput();
+		if (!candidates.isEmpty())
+			completion = candidates.first();
+	}
+	if (completion.isEmpty())
+		return;
+	replaceCurrentToken(completion);
+	suppressCompletionPopup();
+}
+
+void Dock::tabComplete()
+{
+	if (m_completer->popup()->isVisible()) {
+		acceptCompletion();
+		return;
+	}
+
+	const QStringList candidates = candidatesForCurrentInput();
+	if (candidates.isEmpty())
+		return;
+
+	// Insert the longest common prefix of all candidates
+	QString best = candidates.first();
+	for (const QString &candidate : candidates) {
+		int i = 0;
+		const int limit = qMin(best.length(), candidate.length());
+		while (i < limit && best.at(i).toLower() == candidate.at(i).toLower())
+			++i;
+		best = best.left(i);
+	}
+	const QString token = currentToken();
+	if (best.length() > token.length()) {
+		replaceCurrentToken(best);
+		suppressCompletionPopup();
+	}
+}
+
+void Dock::handleHistoryKey(int direction)
+{
+	if (m_history.isEmpty())
+		return;
+
+	if (!m_inHistory) {
+		// Entering history mode: keep whatever was being typed
+		m_historyDraft = m_test->text();
+		m_historyPos = m_history.size();
+		m_inHistory = true;
+	}
+
+	if (direction < 0) {
+		if (m_historyPos > 0)
+			--m_historyPos;
+	} else if (m_historyPos < m_history.size()) {
+		++m_historyPos;
+	}
+
+	m_test->setText(m_historyPos >= m_history.size() ? m_historyDraft
+							 : m_history.at(m_historyPos));
+	m_test->setSelection(m_test->text().length(), 0);
+	suppressCompletionPopup();
+}
+
+bool Dock::eventFilter(QObject *watched, QEvent *event)
+{
+	if (watched == m_test && event->type() == QEvent::KeyPress) {
+		auto *key = static_cast<QKeyEvent *>(event);
+		switch (key->key()) {
+		case Qt::Key_Up:
+			handleHistoryKey(-1);
+			return true;
+		case Qt::Key_Down:
+			handleHistoryKey(1);
+			return true;
+		case Qt::Key_Tab:
+		case Qt::Key_Backtab:
+			tabComplete();
+			return true;
+		case Qt::Key_Return:
+		case Qt::Key_Enter:
+			if (m_completer->popup()->isVisible()) {
+				// Enter accepts the highlighted completion; press again to send
+				acceptCompletion();
+				return true;
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	return QDockWidget::eventFilter(watched, event);
 }
 
 void showDock(QWidget *mainWindow)

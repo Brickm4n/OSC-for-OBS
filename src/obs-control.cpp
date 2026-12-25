@@ -345,6 +345,21 @@ obs_source_t *findFilterByName(obs_source_t *source, const std::string &filterNa
 	return ctx.found;
 }
 
+std::vector<std::string> filterNames(obs_source_t *source)
+{
+	std::vector<std::string> names;
+	if (!source)
+		return names;
+	obs_source_enum_filters(
+		source,
+		+[](obs_source_t *, obs_source_t *filter, void *param) {
+			auto *list = static_cast<std::vector<std::string> *>(param);
+			list->push_back(obs_source_get_name(filter));
+		},
+		&names);
+	return names;
+}
+
 bool setFilterDouble(obs_source_t *filter, const char *key, double value, std::string &err)
 {
 	if (!filter) {
