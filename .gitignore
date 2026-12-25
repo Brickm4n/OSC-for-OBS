@@ -39,3 +39,6 @@ Thumbs.db
 *.swp
 *~
 !Uninstall-OSC-for-OBS.exe
+
+# Versioned release archives (uploaded to GitHub Releases)
+OSC-for-OBS-v*.zip
