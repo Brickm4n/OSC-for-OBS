@@ -38,3 +38,4 @@ release-builds/
 Thumbs.db
 *.swp
 *~
+!Uninstall-OSC-for-OBS.exe
