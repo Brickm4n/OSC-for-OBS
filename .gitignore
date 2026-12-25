@@ -1,3 +1,38 @@
-node_modules
+# --- C++ / CMake ---
+build/
+build-*/
+out/
+CMakeUserPresets.json
+CMakePresets.json.user
+*.user
+.vs/
+CMakeFiles/
+cmake_install.cmake
+CPackConfig.cmake
+CPackSourceConfig.cmake
 
-release-builds
+# --- Build artifacts ---
+*.dll
+*.exe
+*.obj
+*.o
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.log
+*.tlog
+*.lastbuildstate
+
+# NOTE: the plugin output (osc-for-obs.dll) is intentionally excluded above;
+# it is a build artifact and should not be committed.
+
+# --- Legacy Electron app ---
+node_modules/
+release-builds/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+*.swp
+*~
